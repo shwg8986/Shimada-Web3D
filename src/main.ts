@@ -11,7 +11,7 @@
 import "./style.css";
 import * as THREE from "three";
 import {
-  showLoadingScreen,
+  waitForLoadingText,
   hideLoadingScreen,
   startIntroAnimation,
 } from "./loadingAnimation";
@@ -31,13 +31,12 @@ import {
   renderer,
   controls,
   water,
+  oceanWorld,
 } from "./setup.ts";
 
 import {
   videoSpheres,
   imageSpheres,
-  videoInitialPositions,
-  imageInitialPositions,
   loadDrones,
 } from "./objCreateFunc.ts";
 
@@ -52,16 +51,17 @@ import {
   updateDrones,
   updateCompass,
   updateCameraControls,
-  updateVideoSpheres,
-  updateImageSpheres,
+  updateSpheres,
   updateGeometricArt,
+  isInsideAnySphere,
 } from "./objMove.ts";
 
-import { handleTabClick, initOverlay } from "./overlay.ts";
+import { initOverlay } from "./overlay.ts";
 
 import { setupEventListeners, initializeAccordions } from "./eventListeners.ts";
 
-import { checkCameraInsideSphere, isMobile } from "./utils.ts";
+import { isMobile } from "./utils.ts";
+import { isCameraMoving } from "./cameraMoveControls.ts";
 
 // 追加演出系モジュール
 import { initTimeOfDay } from "./timeOfDay.ts";
@@ -70,123 +70,102 @@ import { initWaterRipples, updateWaterRipples } from "./waterRipples.ts";
 import { initClickMarkers, updateClickMarkers } from "./clickMarkers.ts";
 import { initXR, updateXR } from "./xr.ts";
 
+// ワールドの切り替え・操作方法の画面
+import {
+  getCurrentWorld,
+  initWorldSwitch,
+  updateWorldSwitch,
+} from "./worlds.ts";
+import { renderTransition } from "./worldTransition.ts";
+import { prepareFalls, updateFallsWorld } from "./fallsWorld.ts";
+import { renderFalls } from "./fallsRender.ts";
+import { initHelp, isHelpOpen } from "./help.ts";
+import {
+  resetResolutionTimer,
+  updateResolution,
+} from "./adaptiveResolution.ts";
+
 // 2D表示モード（2D⇔3D切り替え）
 import { init2DMode, is2DMode } from "./mode2d.ts";
 
 // グローバル変数の定義
-let font: Font;
-let isCameraMoving = false;
+let font: Font | undefined;
 
-export function getIsCameraMoving() {
-  return isCameraMoving;
-}
-
-export function setIsCameraMoving(value: boolean) {
-  isCameraMoving = value;
-}
-
-// function init() {
-//   try {
-//     console.log("start init()"); // ログの出力テスト
-//     setupScene(); // シーンの設定
-//     setupCamera(); // カメラの設定
-//     setupRenderer(); // レンダラーの設定
-//     setupControls(); // カメラ制御の設定
-//     setUpCompass(); // コンパスの設定
-//     setupWater(); // 水面の設定
-//     setupSkybox(); // 空の設定
-//     initializeAccordions(); // アコーディオンの初期化
-//     setupEventListeners(); // イベントリスナーの設定
-//     loadFont(); // フォントの読み込み
-//     animate(); // アニメーションの開始
-//     initOverlay(handleTabClick); // オーバーレイの初期化
-//   } catch (error) {
-//     console.error("Initialization error:", error);
-//   }
-// }
+// 通信が遅いときに、読み込み画面のまま待たせる上限
+const MAX_ASSET_WAIT_MS = 8000;
 
 async function init() {
-  console.log("start init()"); // ログの出力テスト
-  showLoadingScreen();
-  const startTime = Date.now();
   try {
-    // 非同期で各設定を実行
-    await Promise.all([
-      setupScene(),
-      setupCamera(),
-      setupRenderer(),
-      setupControls(),
-      setUpCompass(),
-      setupWater(),
-      setupSkybox(),
-      initializeAccordions(),
-      setupEventListeners(),
-      loadFont(),
-      initOverlay(handleTabClick),
-      init2DMode(),
+    // 画面の操作に関わるものは、3Dの準備より先に使える状態にする
+    initializeAccordions();
+    initOverlay();
+
+    setupScene(); // シーンの設定
+    setupCamera(); // カメラの設定
+    setupRenderer(); // レンダラーの設定
+    setupControls(); // カメラ制御の設定
+    setUpCompass(); // コンパスの設定
+    setupWater(); // 水面の設定
+    setupSkybox(); // 空の設定
+    setupEventListeners(); // イベントリスナーの設定
+    init2DMode();
+    initWorldSwitch();
+    initHelp();
+    setupEnvironment();
+
+    await Promise.race([
+      setupSpheres(),
+      new Promise((resolve) => setTimeout(resolve, MAX_ASSET_WAIT_MS)),
     ]);
-    // 初期化処理が完了した時間を記録
-    const endTime = Date.now();
-    const elapsedTime = endTime - startTime;
 
-    // 最低1秒間のローディングを確保
-    const remainingTime = Math.max(0, 1000 - elapsedTime);
-
-    setTimeout(() => {
-      hideLoadingScreen();
-      animate();
-      startIntroAnimation();
-    }, remainingTime);
-    // remainingTime ミリ秒後に、コールバック関数がタスクキューに追加される。
-    // しかし、この時点でまだ Promise.all の処理が完了していない可能性がある。
-    // Promise.all の処理が完了し、そのコールバックが実行される。
-    // その後、イベントループが setTimeout のコールバックを処理し、ローディング画面を非表示にする。
+    // 読み込み画面の裏で描画を始め、最初の重い1フレームを済ませておく
+    animate();
   } catch (error) {
     console.error("初期化エラー:", error);
+  }
 
-    // エラー時も最低2秒間のローディングを確保
-    const endTime = Date.now();
-    const elapsedTime = endTime - startTime;
-    const remainingTime = Math.max(0, 1000 - elapsedTime);
+  await waitForLoadingText();
+  hideLoadingScreen();
+  if (!camera) return;
+  startIntroAnimation();
 
-    setTimeout(() => {
-      hideLoadingScreen();
-    }, remainingTime);
+  // 切り替えを待たせないよう、落ち着いた頃に滝のワールドを裏で用意しておく
+  if (!is2DMode()) {
+    window.setTimeout(() => prepareFalls().catch(console.error), 3500);
   }
 }
 
-// フォントの読み込み
-function loadFont() {
+// フォントの読み込み。失敗したら1度だけ読み直し、それでも駄目なら文字なしで続ける
+async function loadFont() {
+  const url = new URL(
+    "../fonts/helvetiker_regular.typeface.json",
+    import.meta.url
+  ).toString();
   const fontLoader = new FontLoader();
-  fontLoader.load(
-    new URL(
-      "../fonts/helvetiker_regular.typeface.json",
-      import.meta.url
-    ).toString(),
-    (loadedFont) => {
-      font = loadedFont;
-      setupInitialObjects();
-    }
-  );
+  try {
+    font = await fontLoader.loadAsync(url).catch(() => fontLoader.loadAsync(url));
+  } catch (error) {
+    console.error("フォントを読み込めませんでした:", error);
+  }
+}
+
+// 360度の画像・動画の球体（名前の立体文字にフォントが必要）
+async function setupSpheres() {
+  await loadFont();
+  createImageSpheres_PC_smartPhone(); // 画像球体の作成
+  if (isMobile()) {
+    createImageSpheres_smartPhone(); // 画像球体の作成
+  } else {
+    createVideoSpheres_PC(); // ビデオ球体の作成
+  }
 }
 
 // 環境オブジェクトの初期設定
-function setupInitialObjects() {
-  createPlanesWithVideos(); // ビデオパネルの作成
-  createImageSpheres_PC_smartPhone(); // 画像球体の作成
-
-  if (isMobile()) {
-    createImageSpheres_smartPhone(); // 画像球体の作成
-    console.log("Device is smartPhone");
-  } else {
-    createVideoSpheres_PC(); // ビデオ球体の作成
-    console.log("Device is PC");
-  }
-  loadDrones(); // ドローンの読み込み
+function setupEnvironment() {
+  createPlanesWithVideos(); // 幾何学アートパネルの作成
+  loadDrones().catch(console.error); // ドローンの読み込み
   setupLights(); // ライトの設定
-
-  // 追加演出の初期化（setup 完了後・オブジェクト生成後に行う）
-  initTimeOfDay(); // 時間帯変化（昼→夕→夜・星空・星座）
+  initTimeOfDay(); // 夕焼けの空
   initParticles(); // ドローンの軌跡・弾ける粒子
   initWaterRipples(); // カーソルに反応する水面の波紋
   initClickMarkers(); // クリック可能を示す▽マーカー
@@ -197,6 +176,7 @@ function setupInitialObjects() {
 
 function animate() {
   const clock = new THREE.Clock();
+  let frame = 0;
   // WebXR ではブラウザの XR フレームループを使う必要があるため、
   // requestAnimationFrame ではなく renderer.setAnimationLoop を用いる。
   // （非XR時も内部的に rAF で動作する）
@@ -206,60 +186,69 @@ function animate() {
       clock.getDelta(); // 復帰時にdeltaが跳ねないように読み捨てる
       return;
     }
-    const deltaTime = Math.min(clock.getDelta(), 0.1);
-    const elapsedTime = clock.getElapsedTime();
-    const amplitude = 1.5;
-    const frequency = 1.0;
+    // 文章を読んでいる間は背景がほぼ隠れるので、描く回数を4分の1にして電池を節約する
+    const isReading =
+      !isCameraMoving() &&
+      (isHelpOpen() || document.body.classList.contains("overlay-open"));
+    if (isReading && !renderer.xr.isPresenting && ++frame % 4 !== 0) return;
 
-    // ドローンの動き
-    updateDrones(elapsedTime);
+    const frameTime = clock.getDelta();
+    const deltaTime = Math.min(frameTime, 0.1);
+    const elapsedTime = clock.elapsedTime;
 
-    // videoSpheres と imageSpheres
-    updateVideoSpheres(
-      videoSpheres,
-      videoInitialPositions,
-      elapsedTime,
-      amplitude,
-      frequency
-    );
-
-    updateImageSpheres(
-      imageSpheres,
-      imageInitialPositions,
-      elapsedTime,
-      amplitude,
-      frequency
-    );
-
-    // 幾何学アートの更新
-    updateGeometricArt(deltaTime);
-
-    // パーティクル・水面の波紋・クリックマーカーの更新
-    updateParticles(deltaTime);
-    updateWaterRipples(deltaTime);
+    // 360度の球体とその目印は、どちらのワールドにもある
+    updateSpheres(videoSpheres, elapsedTime, 1.5, 1.0);
+    updateSpheres(imageSpheres, elapsedTime, 1.5, 1.0);
     updateClickMarkers(elapsedTime);
+
+    const isOcean = getCurrentWorld() === "ocean";
+    const isInside = isInsideAnySphere();
+    // 球体の中からは見えない海と、その映り込みは描かない
+    oceanWorld.visible = isOcean && !isInside;
+    if (isOcean && !isInside) {
+      updateOcean(deltaTime, elapsedTime);
+    } else if (!isOcean) {
+      updateFallsWorld(deltaTime);
+    }
 
     // VR 移動（プレゼンテーション中のみ動作）
     updateXR(deltaTime);
 
     // カメラの移動処理（VR中は Dolly 側で移動するのでスキップ）
     if (controls && !renderer.xr.isPresenting) {
-      updateCameraControls(controls);
+      updateCameraControls(controls, deltaTime);
     }
 
     // コンパスの向きを更新
     updateCompass();
 
-    renderer.render(scene, camera);
-
-    water.material.uniforms["time"].value += 1.0 / 60.0;
-
-    // カメラが球体内にいるかどうかのチェック
-    checkCameraInsideSphere();
+    if (isOcean) {
+      renderer.render(scene, camera);
+    } else {
+      renderFalls(deltaTime, isInside);
+    }
+    if (!renderer.xr.isPresenting) {
+      renderTransition(deltaTime);
+      updateWorldSwitch(deltaTime);
+      const isSwitching = document.body.classList.contains("world-switching");
+      if (isReading || isSwitching || document.hidden) resetResolutionTimer();
+      else updateResolution(frameTime);
+    }
   });
+}
+
+// 海のワールドの更新
+function updateOcean(deltaTime: number, elapsedTime: number) {
+  updateDrones(elapsedTime);
+  updateGeometricArt(deltaTime); // 幾何学アート
+
+  // パーティクル・水面の波紋
+  updateParticles(deltaTime);
+  updateWaterRipples(deltaTime);
+  water.material.uniforms["time"].value += deltaTime;
 }
 
 // 初期化関数の呼び出し
 init();
 
-export { font, isCameraMoving };
+export { font };

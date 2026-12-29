@@ -1,6 +1,4 @@
 // Import the functions you need from the SDKs you need
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.1/firebase-app.js";
-import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.1/firebase-analytics.js";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
 
@@ -17,6 +15,26 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+// アクセス解析は表示に必須ではないため、画面の読み込みが終わってから取得する。
+// 静的importにすると、gstaticに繋がりにくい環境でサイト全体の起動が止まってしまう。
+async function startAnalytics() {
+  try {
+    const [{ initializeApp }, { getAnalytics }] = await Promise.all([
+      import(
+        /* @vite-ignore */ "https://www.gstatic.com/firebasejs/10.12.1/firebase-app.js"
+      ),
+      import(
+        /* @vite-ignore */ "https://www.gstatic.com/firebasejs/10.12.1/firebase-analytics.js"
+      ),
+    ]);
+    getAnalytics(initializeApp(firebaseConfig));
+  } catch (error) {
+    console.warn("アクセス解析を開始できませんでした:", error);
+  }
+}
+
+if (document.readyState === "complete") {
+  startAnalytics();
+} else {
+  window.addEventListener("load", startAnalytics, { once: true });
+}

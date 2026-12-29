@@ -19,7 +19,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("node_modules")) {
+          // 起動に必要なものだけをまとめる。使うときに読む部品（モデルの読み込みなど）は含めない
+          if (/node_modules\/(three\/build|nipplejs)\//.test(id)) {
             return "vendor";
           }
         },

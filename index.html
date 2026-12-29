@@ -9,45 +9,152 @@
       name="keywords"
       content="島田匠悟, 島田 匠悟, 島田, 匠悟, しまだ, しょうご, Shogo Shimada, Shogo, Shimada"
     />
-    <link rel="apple-touch-icon" href="/images/HMDIcon.png" />
+    <link rel="apple-touch-icon" href="/images/HMDIcon-180.png" />
     <link
       type="image/png"
-      sizes="16x16"
+      sizes="32x32"
       rel="icon"
-      href="/images/HMDIcon.png"
+      href="/images/HMDIcon-32.png"
     />
+    <!-- 読み込み画面のスタイルは外部CSSを待たずに表示できるようインラインで持つ -->
+    <style>
+      body {
+        margin: 0;
+        background: #111;
+      }
+      #app {
+        opacity: 0;
+      }
+      #loading-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background:
+          linear-gradient(
+            180deg,
+            rgba(238, 214, 175, 0) 90%,
+            rgba(238, 214, 175, 0.8) 100%
+          ),
+          linear-gradient(
+            180deg,
+            #87ceeb 0%,
+            #4bb0ce 50%,
+            #007ba7 80%,
+            #00587a 100%
+          );
+        transition: opacity 0.5s ease;
+      }
+      .loading-text {
+        color: #fff;
+        font-family: Arial, sans-serif;
+        text-align: center;
+      }
+      .spinner {
+        width: 50px;
+        height: 50px;
+        margin: 0 auto;
+        border: 3px solid rgba(255, 255, 255, 0.3);
+        border-top-color: #fff;
+        border-radius: 50%;
+        box-sizing: border-box;
+        animation: spin 1s linear infinite;
+      }
+      #typing-text {
+        margin: 1em 0 0;
+        font-size: 1.5em;
+        letter-spacing: 0.1em;
+        white-space: nowrap;
+        text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+      }
+      #typing-text span {
+        opacity: 0;
+        animation: type-char 0.05s linear calc(var(--i) * 60ms) forwards;
+      }
+      #loading-retry {
+        margin-top: 1.5em;
+        font-size: 14px;
+      }
+      #loading-retry button {
+        margin-top: 0.5em;
+        padding: 10px 24px;
+        border: 1px solid #fff;
+        border-radius: 25px;
+        background: transparent;
+        color: #fff;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes type-char {
+        to {
+          opacity: 1;
+        }
+      }
+    </style>
     <link rel="stylesheet" href="/src/style.css" />
-    <script
-      src="https://kit.fontawesome.com/23eec9262a.js"
-      crossorigin="anonymous"
-    ></script>
+    <!-- 外部のフォントは描画を止めない形で読み込む -->
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/icon?family=Material+Icons"
-    />
-
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap"
-    />
-    <link
       href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap"
-      rel="stylesheet"
+      media="print"
+      onload="this.media = 'all'"
     />
   </head>
   <body>
     <div id="loading-screen">
-      <canvas id="loading-canvas"></canvas>
       <div class="loading-text">
         <div class="spinner"></div>
-        <h1 id="typing-text"></h1>
+        <!-- 1文字ずつの表示はCSSアニメーション。起動処理が重くても途中で止まらない -->
+        <!-- prettier-ignore -->
+        <h1 id="typing-text" aria-label="環境を読み込み中..."><span style="--i: 0">環</span><span style="--i: 1">境</span><span style="--i: 2">を</span><span style="--i: 3">読</span><span style="--i: 4">み</span><span style="--i: 5">込</span><span style="--i: 6">み</span><span style="--i: 7">中</span><span style="--i: 8">.</span><span style="--i: 9">.</span><span style="--i: 10">.</span></h1>
+        <div id="loading-retry" hidden>
+          読み込みに時間がかかっています。<br />
+          <button type="button" onclick="location.reload()">再読み込み</button>
+        </div>
       </div>
     </div>
+    <script>
+      // 本体のスクリプトが届かない・失敗した場合に、再読み込みの案内を出す
+      window.setTimeout(function () {
+        var retry = document.getElementById("loading-retry");
+        if (retry) retry.hidden = false;
+      }, 20000);
+    </script>
     <div id="fade-overlay"></div>
 
     <div id="app">
       <canvas id="canvasContainer"></canvas>
       <div class="header">しまだのWeb3D</div>
+      <div class="scene-buttons">
+        <button type="button" id="world-toggle">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h13l-3-3M20 17H7l3 3" />
+          </svg>
+          <!-- 行き先のワールドのアイコン -->
+          <svg class="icon-falls" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 5h5c2 0 2 2 2 4v7M21 5h-4c-2 0-2 2-2 4v7M12.5 8v8M4 20c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 2 1 2.5 1" />
+          </svg>
+          <svg class="icon-ocean" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 8c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 8 0M2 13c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 8 0M2 18c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 8 0" />
+          </svg>
+        </button>
+        <button type="button" id="help-button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9 9a3 3 0 1 1 4.2 2.7c-.8.4-1.2 1-1.2 1.8v.5M12 17.5v.1"
+            />
+            <circle cx="12" cy="12" r="10" />
+          </svg>
+          <span>操作方法</span>
+        </button>
+      </div>
       <div class="tabs">
         <div
           class="tab"
@@ -139,7 +246,7 @@
               <div class="profile-header">
                 <h2>Shogo SHIMADA</h2>
                 <img
-                  src="/images/HMDIcon2.png"
+                  src="/images/HMDIcon2.webp"
                   alt="Profile Icon"
                   class="profile-icon"
                 />
@@ -641,6 +748,117 @@
         <div class="video-spinner"></div>
         <span>読み込み中...</span>
       </div>
+
+      <!-- 操作方法の画面 -->
+      <dialog id="help-dialog" aria-labelledby="help-title">
+        <div class="help-body">
+          <div class="help-head">
+            <h2 id="help-title">操作方法</h2>
+            <button type="button" data-help-close aria-label="閉じる">
+              &times;
+            </button>
+          </div>
+          <div class="help-tabs" role="group" aria-label="使っている機器">
+            <button type="button" data-help-tab="pc">PC</button>
+            <button type="button" data-help-tab="touch">スマホ</button>
+            <button type="button" data-help-tab="vr">VR</button>
+          </div>
+          <dl data-help-panel="pc" hidden>
+            <div class="help-row">
+              <dt><kbd>ドラッグ</kbd></dt>
+              <dd>周りを見回す</dd>
+            </div>
+            <div class="help-row">
+              <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー</dt>
+              <dd>前後左右に移動する</dd>
+            </div>
+            <div class="help-row">
+              <dt><kbd>ホイール</kbd></dt>
+              <dd>ズームする</dd>
+            </div>
+            <div class="help-row">
+              <dt><kbd>クリック</kbd></dt>
+              <dd>▽のついた球体に入る、パネルを開く<br />滝の岩や水面: 光の波紋を広げる</dd>
+            </div>
+            <div class="help-row">
+              <dt><kbd>H</kbd></dt>
+              <dd>この画面を開く・閉じる</dd>
+            </div>
+            <div class="help-row">
+              <dt><kbd>Esc</kbd></dt>
+              <dd>開いている画面を閉じる</dd>
+            </div>
+          </dl>
+          <dl data-help-panel="touch" hidden>
+            <div class="help-row">
+              <dt>1本指でドラッグ</dt>
+              <dd>周りを見回す</dd>
+            </div>
+            <div class="help-row">
+              <dt>左下のスティック</dt>
+              <dd>倒した方向に移動する</dd>
+            </div>
+            <div class="help-row">
+              <dt>2本指でピンチ</dt>
+              <dd>ズームする</dd>
+            </div>
+            <div class="help-row">
+              <dt>タップ</dt>
+              <dd>▽のついた球体に入る、パネルを開く<br />滝の岩や水面: 光の波紋を広げる</dd>
+            </div>
+          </dl>
+          <dl data-help-panel="vr" hidden>
+            <div class="help-row">
+              <dt>画面下の「ENTER VR」</dt>
+              <dd>VRを始める（対応ヘッドセットのみ）</dd>
+            </div>
+            <div class="help-row">
+              <dt>右スティック</dt>
+              <dd>移動する</dd>
+            </div>
+            <div class="help-row">
+              <dt>左スティック</dt>
+              <dd>左右に向きを変える</dd>
+            </div>
+            <div class="help-row">
+              <dt>トリガー</dt>
+              <dd>指した球体に入る<br />滝の岩や水面: 光の波紋を広げる</dd>
+            </div>
+            <div class="help-row">
+              <dt>グリップ</dt>
+              <dd>VRを終了する</dd>
+            </div>
+          </dl>
+          <h3>画面のボタン</h3>
+          <dl>
+            <div class="help-row">
+              <dt>右側のタブ</dt>
+              <dd>Profile や Experience などを直接開く</dd>
+            </div>
+            <div class="help-row">
+              <dt>左上のサイト名</dt>
+              <dd>最初の位置に戻る</dd>
+            </div>
+            <div class="help-row">
+              <dt>back</dt>
+              <dd>球体の外に出る</dd>
+            </div>
+            <div class="help-row">
+              <dt class="help-icons">
+                <svg viewBox="0 0 24 24" aria-label="矢印"><path d="M4 7h13l-3-3M20 17H7l3 3" /></svg>
+                <svg viewBox="0 0 24 24" aria-label="滝"><path d="M3 5h5c2 0 2 2 2 4v7M21 5h-4c-2 0-2 2-2 4v7M12.5 8v8M4 20c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 2 1 2.5 1" /></svg>
+                /
+                <svg viewBox="0 0 24 24" aria-label="海"><path d="M2 8c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 8 0M2 13c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 8 0M2 18c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 8 0" /></svg>
+              </dt>
+              <dd>滝・海のワールドを切り替える</dd>
+            </div>
+            <div class="help-row">
+              <dt>2D表示へ</dt>
+              <dd>文章中心のページに切り替える</dd>
+            </div>
+          </dl>
+        </div>
+      </dialog>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

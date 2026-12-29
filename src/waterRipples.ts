@@ -2,7 +2,8 @@
 // ポインタ位置から水面(Water プレーン)へレイキャストし、当たった点に
 // 広がりながら消えるリングを生成する。クリック時は少し大きめの波紋。
 import * as THREE from "three";
-import { scene, camera, water } from "./setup.ts";
+import { oceanWorld, camera, water } from "./setup.ts";
+import { getCurrentWorld } from "./worlds.ts";
 
 interface Ripple {
   mesh: THREE.Mesh;
@@ -31,7 +32,7 @@ function spawnRipple(point: THREE.Vector3, big: boolean) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.rotation.x = -Math.PI / 2; // 水面に寝かせる
   mesh.position.set(point.x, 0.15, point.z);
-  scene.add(mesh);
+  oceanWorld.add(mesh);
   ripples.push({
     mesh,
     age: 0,
@@ -42,6 +43,7 @@ function spawnRipple(point: THREE.Vector3, big: boolean) {
 }
 
 function raycastWater(clientX: number, clientY: number): THREE.Vector3 | null {
+  if (getCurrentWorld() !== "ocean") return null;
   pointer.x = (clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
@@ -87,7 +89,7 @@ export function updateWaterRipples(delta: number) {
     r.age += delta;
     const t = r.age / r.life;
     if (t >= 1) {
-      scene.remove(r.mesh);
+      oceanWorld.remove(r.mesh);
       r.mesh.geometry.dispose();
       (r.mesh.material as THREE.Material).dispose();
       ripples.splice(i, 1);

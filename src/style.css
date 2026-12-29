@@ -25,72 +25,6 @@ body {
   font-size: calc(5vw); /* 文字のサイズを画面の横幅の50%に設定 */
 }
 
-#loading-screen {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 9999;
-}
-
-#loading-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.loading-text {
-  position: relative;
-  color: #fff;
-  font-family: "Arial", sans-serif;
-  text-align: center;
-  z-index: 10000;
-}
-
-#typing-text {
-  font-size: 1.5em;
-  margin-top: 1em;
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-  overflow: hidden;
-  border-right: 2px solid #fff;
-  animation: blink-caret 0.7s step-end infinite;
-  text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
-}
-
-.spinner {
-  width: 50px;
-  height: 50px;
-  border: 3px solid rgba(255, 255, 255, 0.3);
-  border-radius: 50%;
-  border-top-color: #fff;
-  animation: spin 1s ease-in-out infinite;
-  margin: 0 auto;
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes blink-caret {
-  from,
-  to {
-    border-color: transparent;
-  }
-  50% {
-    border-color: #fff;
-  }
-}
-
 #fade-overlay {
   position: fixed;
   top: 0;
@@ -163,8 +97,7 @@ body {
 }
 
 #back-button {
-  display: none; /* 最初は非表示 */
-  visibility: hidden; /* 初期状態は非表示 */
+  display: none; /* 球体に入ると表示する */
   position: fixed;
   bottom: 15px;
   right: 15px;
@@ -182,7 +115,6 @@ body {
   z-index: 20;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.08); /* ボックスシャドウ */
   transition: background 0.3s, transform 0.3s; /* スムーズなトランジション */
-  display: flex;
   align-items: center;
   justify-content: center;
 }
@@ -573,4 +505,250 @@ p {
 
 .topic-vr {
   background-color: #7c3aed;
+}
+
+/* 見回し・ピンチ操作をブラウザのスクロールやズームに取られないようにする */
+#canvasContainer {
+  display: block;
+  touch-action: none;
+}
+
+/* ===== ワールド切り替え・操作方法のボタン ===== */
+.scene-buttons {
+  position: absolute;
+  top: 66px;
+  left: 10px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.scene-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 20px;
+  background: rgba(20, 28, 48, 0.55);
+  color: #fff;
+  font: bold 13px Arial, Helvetica, sans-serif;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.scene-buttons button:hover {
+  background: rgba(20, 28, 48, 0.85);
+}
+
+#world-toggle {
+  padding: 0 13px;
+}
+#world-toggle .icon-ocean,
+body.world-falls #world-toggle .icon-falls {
+  display: none;
+}
+body.world-falls #world-toggle .icon-ocean {
+  display: block;
+}
+
+.help-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.scene-buttons svg,
+.help-icons svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 夜の景色では黒文字が沈むため、文字色を反転する */
+body.world-falls .header,
+body.world-falls .tab {
+  color: #f2f4ff;
+}
+body.world-falls .tab {
+  background-color: rgba(12, 16, 34, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+}
+body.world-falls .tab:hover,
+body.world-falls .tab.active {
+  background-color: #ddd;
+  color: #111;
+}
+
+/* ===== 操作方法の画面 ===== */
+#help-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  color: #222;
+  font-family: Arial, Helvetica, sans-serif;
+  overflow-y: auto;
+}
+
+#help-dialog::backdrop {
+  background: rgba(8, 12, 24, 0.65);
+}
+
+.help-body {
+  padding: 20px 24px 24px;
+}
+
+.help-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.help-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.help-head button {
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  border: none;
+  background: none;
+  color: #444;
+  font-size: 32px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 8px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #eceff4;
+}
+
+.help-tabs button {
+  flex: 1;
+  min-height: 38px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: #444;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.help-tabs button[aria-pressed="true"] {
+  background: #fff;
+  color: #b8432a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.help-body h3 {
+  margin: 22px 0 4px;
+  font-size: 15px;
+}
+
+.help-body dl {
+  margin: 0;
+}
+
+.help-row {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid #e6e8ee;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.help-row dt {
+  font-weight: bold;
+}
+
+.help-row dd {
+  margin: 0;
+}
+
+.help-row kbd {
+  display: inline-block;
+  margin: 0 3px 2px 0;
+  padding: 1px 7px;
+  border: 1px solid #b9bfcc;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: #f6f7fa;
+  font: inherit;
+}
+
+/* アイコン（src/icons.ts がSVGを差し込む）。文字と同じ大きさ・色になる */
+i[class*="fa-"] {
+  display: inline-block;
+  line-height: 1;
+}
+i[class*="fa-"] svg {
+  display: inline-block;
+  height: 1em;
+  vertical-align: top;
+  overflow: visible;
+}
+
+/* ===== 360度の球体の中 ===== */
+/* 写真・動画を見る邪魔をしないよう、戻るボタン（動画では再生ボタンも）だけを残す */
+body.inside-sphere #back-button {
+  display: flex;
+}
+body.inside-sphere .header,
+body.inside-sphere .scene-buttons,
+body.inside-sphere .tabs,
+body.inside-sphere #compass,
+body.inside-sphere #joystickContainer,
+body.inside-sphere:not(.mode-2d) #view-toggle,
+body.inside-sphere #VRButton {
+  display: none !important;
+}
+
+/* ===== ワールド切り替え中 ===== */
+/* 演出の途中で別の操作が重ならないようにする */
+body.world-switching #app,
+body.world-switching #view-toggle {
+  pointer-events: none;
+}
+body.world-switching #world-toggle svg {
+  animation: world-toggle-wait 1.1s ease-in-out infinite;
+}
+@keyframes world-toggle-wait {
+  50% {
+    opacity: 0.35;
+  }
+}
+.header,
+.tab {
+  transition: color 0.9s ease, background-color 0.9s ease;
+}
+.tab:hover {
+  transition-duration: 0.15s;
+}
+
+/* 狭い画面では上部中央の2D/3Dトグルの下に置く */
+@media (max-width: 600px) {
+  .scene-buttons {
+    top: 108px;
+  }
 }

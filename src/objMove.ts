@@ -1,17 +1,24 @@
-import { Mesh, Vector3, SphereGeometry, Group } from "three";
-import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import {
-  moveForward,
-  moveBackward,
-  moveLeft,
-  moveRight,
-} from "./cameraMoveControls.ts";
+  Mesh,
+  Vector3,
+  SphereGeometry,
+  Group,
+  MathUtils,
+  Frustum,
+  Matrix4,
+} from "three";
+import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
+import { getMoveInput } from "./cameraMoveControls.ts";
+import { getCurrentWorld } from "./worlds.ts";
+import { canStandInFalls } from "./fallsWorld.ts";
+import { FALLS_SPHERE_RADIUS } from "./fallsLayout.ts";
 import { camera, compassNeedle } from "./setup.ts";
 import {
   drone1,
   drone2,
   tabObjects,
   PROP_SPIN_SPEED,
+  type NameLetter,
 } from "./objCreateFunc.ts";
 import { isMobile } from "./utils.ts";
 
@@ -125,56 +132,102 @@ export function updateCompass() {
 }
 
 // カメラの移動を更新する関数
-export function updateCameraControls(controls: PointerLockControls) {
-  const moveSpeed = 0.2;
-  if (moveForward) controls.moveForward(moveSpeed);
-  if (moveBackward) controls.moveForward(-moveSpeed);
-  if (moveLeft) controls.moveRight(-moveSpeed);
-  if (moveRight) controls.moveRight(moveSpeed);
+const MOVE_SPEED = 12; // 1秒あたりの移動距離（画面のリフレッシュレートに依存させない）
+const _previousPosition = new Vector3();
+
+export function updateCameraControls(
+  controls: PointerLockControls,
+  deltaTime: number
+) {
+  const input = getMoveInput();
+  if (input.x === 0 && input.y === 0) return;
+
+  _previousPosition.copy(camera.position);
+  controls.moveForward(input.y * MOVE_SPEED * deltaTime);
+  controls.moveRight(input.x * MOVE_SPEED * deltaTime);
+
+  // 滝のワールドでは岩の中へ入らないようにする
+  if (getCurrentWorld() === "falls" && !canStandInFalls(camera.position)) {
+    camera.position.copy(_previousPosition);
+  }
 }
 
-let previousIsInsideSphereStates_Video: boolean[] = [];
-let previousIsInsideSphereStates_Image: boolean[] = [];
+const NAME_MIN_PIXELS = isMobile() ? 6 : 8; // 遠くからでも読める文字の大きさ
+const NAME_FALLS_SCALE = 0.3; // 近づいたときの文字の大きさ（海を1とする）
 
-function updateSpheres(
-  spheres: Mesh[],
-  initialPositions: Vector3[],
-  elapsedTime: number,
-  amplitude: number,
-  frequency: number,
-  previousStates: boolean[],
-  handleInsideStateChange: (sphere: Mesh, isInside: boolean) => void
-) {
-  const backButton = document.getElementById("back-button") as HTMLElement;
-  const tabs = document.querySelector(".tabs") as HTMLElement;
+// 球体の名前の並べ方。
+//  海: 1文字ずつ、球のまわりの傾いた軌道を公転する
+//  滝: 遠くから見上げるため、球のすぐ下に1行でカメラへ向け、距離に応じて大きくする
+function updateNameLabel(sphere: Mesh, elapsedTime: number, distance: number) {
+  const label = sphere.userData.nameLabel as Group | undefined;
+  if (!label) return;
+  const letters = label.userData.letters as NameLetter[];
 
-  if (!backButton || !tabs) {
-    console.error("Required elements are not found in the DOM.");
+  if (getCurrentWorld() === "ocean") {
+    const orbitRadius = 6; // 公転の半径
+    const orbitSpeed = 1.5; // 公転の速度
+    label.position.copy(sphere.position);
+    label.rotation.set(0, 0, 0);
+    label.scale.setScalar(1);
+    letters.forEach(({ mesh }, index) => {
+      const angle = orbitSpeed * elapsedTime - index * 0.2; // 文字ごとに逆方向にずらす
+      const rise = orbitRadius * Math.sin(angle);
+      mesh.position.set(orbitRadius * Math.cos(angle), rise, rise);
+      mesh.rotation.copy(sphere.rotation);
+    });
     return;
   }
 
+  const unitsPerPixel =
+    (2 * Math.tan(MathUtils.degToRad(camera.fov / 2)) * distance) /
+    window.innerHeight;
+  const scale = Math.max(NAME_FALLS_SCALE, NAME_MIN_PIXELS * unitsPerPixel);
+  label.position.copy(sphere.position);
+  label.position.y -= sphere.userData.radius + 0.4 + scale;
+  label.scale.set(scale, scale, 0.01); // 厚みをなくして細い字に見せる
+  camera.getWorldQuaternion(label.quaternion);
+  letters.forEach(({ mesh, x }) => {
+    mesh.position.set(x, 0, 0);
+    mesh.rotation.set(0, 0, 0);
+  });
+}
+
+export function updateSpheres(
+  spheres: Mesh[],
+  elapsedTime: number,
+  amplitude: number,
+  frequency: number
+) {
   const yOffset = amplitude * Math.sin(frequency * elapsedTime);
 
   // VR中はカメラが Dolly の子になるため、ローカルではなくワールド座標で判定する。
   // （デスクトップではカメラの親がシーンなのでワールド=ローカルで挙動は不変）
   const camWorld = camera.getWorldPosition(_tmpCamWorld);
 
-  spheres.forEach((sphere, index) => {
-    const initialPosition = initialPositions[index];
+  const world = getCurrentWorld();
+
+  spheres.forEach((sphere) => {
+    const initialPosition: Vector3 = sphere.userData.homes[world];
+    sphere.position.x = initialPosition.x;
+    sphere.position.z = initialPosition.z;
+    const baseRadius = (sphere.geometry as SphereGeometry).parameters.radius;
+    sphere.userData.radius = world === "falls" ? FALLS_SPHERE_RADIUS : baseRadius;
+    sphere.scale.setScalar(sphere.userData.radius / baseRadius);
 
     // カメラが球体の中にいるかどうかをチェック
     const distanceToCamera = camWorld.distanceTo(sphere.position);
     const isInsideSphere = distanceToCamera < sphere.userData.radius;
 
-    // 初回チェック用にpreviousStatesを初期化
-    if (previousStates.length < spheres.length) {
-      previousStates.push(!isInsideSphere);
+    // 状態が変わったときだけ処理を実行
+    if (isInsideSphere) {
+      if (currentSphere !== sphere) enterSphere(sphere);
+    } else if (currentSphere === sphere) {
+      leaveSpheres();
     }
 
-    // 状態が変わったときだけ処理を実行
-    if (isInsideSphere !== previousStates[index]) {
-      handleInsideStateChange(sphere, isInsideSphere);
-      previousStates[index] = isInsideSphere;
+    // 滝では名前を最前面に描くので、球体の中から透けて見えないように隠す
+    if (sphere.userData.nameLabel) {
+      sphere.userData.nameLabel.visible = world === "ocean" || !currentSphere;
     }
 
     if (!isInsideSphere) {
@@ -188,21 +241,7 @@ function updateSpheres(
         );
       }
 
-      Object.keys(sphere.userData).forEach((key) => {
-        if (key.startsWith("textMesh")) {
-          const textMesh = sphere.userData[key];
-          const orbitRadius = 6; // 公転の半径
-          const orbitSpeed = 1.5; // 公転の速度
-          const letterIndex = parseInt(key.replace("textMesh", ""), 10);
-          const angle = orbitSpeed * elapsedTime - letterIndex * 0.2; // 文字ごとに逆方向にずらす
-          textMesh.position.x =
-            sphere.position.x + orbitRadius * Math.cos(angle);
-          textMesh.position.z =
-            sphere.position.z + orbitRadius * Math.sin(angle);
-          textMesh.position.y =
-            sphere.position.y + orbitRadius * Math.sin(angle);
-        }
-      });
+      updateNameLabel(sphere, elapsedTime, distanceToCamera);
     } else {
       sphere.position.y = initialPosition.y;
       if (sphere.userData.metalBox) {
@@ -213,106 +252,66 @@ function updateSpheres(
   });
 }
 
-function handleVideoSphereInsideStateChange(sphere: Mesh, isInside: boolean) {
-  const backButton = document.getElementById("back-button") as HTMLElement;
-  const tabs = document.querySelector(".tabs") as HTMLElement;
+// 現在カメラが入っている360球体
+let currentSphere: Mesh | null = null;
 
-  if (isInside) {
-    backButton.style.display = "block"; // ボタンを表示
-    backButton.style.visibility = "visible"; // ボタンを表示
-    tabs.style.display = "none"; // タブを非表示
+// 球体の中にいる間は back ボタンだけを出し、ほかのUIはすべて隠す（style.css）
+function setInsideSphereUI(isInside: boolean) {
+  document.body.classList.toggle("inside-sphere", isInside);
+}
 
-    activeVideoSphere = sphere;
+function enterSphere(sphere: Mesh) {
+  leaveSpheres();
+  currentSphere = sphere;
+  setInsideSphereUI(true);
+  sphere.userData.loadDetail?.();
+  if (sphere.userData.video) {
     // 自動再生はせず、再生ボタンを表示してユーザーのクリックを待つ
-    if (sphere.userData.isPlaying) {
-      hideVideoLoading();
-      hidePlayButton();
-    } else {
-      hideVideoLoading();
-      showPlayButton();
-    }
-  } else {
-    backButton.style.display = "none"; // ボタンを非表示
-    backButton.style.visibility = "hidden"; // ボタンを非表示
-    tabs.style.display = "block"; // タブを表示
-
-    // 球体から出たら再生UIを隠して動画を停止
-    hidePlayButton();
-    hideVideoLoading();
-    if (sphere.userData.isPlaying) {
-      sphere.userData.video.pause(); // 動画を停止
-      sphere.userData.isPlaying = false;
-    }
-    if (activeVideoSphere === sphere) activeVideoSphere = null;
+    activeVideoSphere = sphere;
+    showPlayButton();
   }
 }
 
-function handleImageSphereInsideStateChange(isInside: boolean) {
-  const backButton = document.getElementById("back-button") as HTMLElement;
-  const tabs = document.querySelector(".tabs") as HTMLElement;
+export function isInsideAnySphere() {
+  return currentSphere !== null;
+}
 
-  if (isInside) {
-    backButton.style.display = "block"; // ボタンを表示
-    backButton.style.visibility = "visible"; // ボタンを表示
-    tabs.style.display = "none"; // タブを非表示
-  } else {
-    backButton.style.display = "none"; // ボタンを非表示
-    backButton.style.visibility = "hidden"; // ボタンを非表示
-    tabs.style.display = "block"; // タブを表示
+// 球体から出たときの後始末（動画の停止・UIの復帰）
+export function leaveSpheres() {
+  const sphere = currentSphere;
+  if (!sphere) return;
+  currentSphere = null;
+  activeVideoSphere = null;
+  setInsideSphereUI(false);
+  sphere.userData.releaseDetail?.();
+  hidePlayButton();
+  hideVideoLoading();
+  if (sphere.userData.isPlaying) {
+    sphere.userData.video.pause();
+    sphere.userData.isPlaying = false;
   }
-}
-
-export function updateVideoSpheres(
-  spheres: Mesh[],
-  initialPositions: Vector3[],
-  elapsedTime: number,
-  amplitude: number,
-  frequency: number
-) {
-  updateSpheres(
-    spheres,
-    initialPositions,
-    elapsedTime,
-    amplitude,
-    frequency,
-    previousIsInsideSphereStates_Video,
-    handleVideoSphereInsideStateChange
-  );
-}
-
-export function updateImageSpheres(
-  spheres: Mesh[],
-  initialPositions: Vector3[],
-  elapsedTime: number,
-  amplitude: number,
-  frequency: number
-) {
-  updateSpheres(
-    spheres,
-    initialPositions,
-    elapsedTime,
-    amplitude,
-    frequency,
-    previousIsInsideSphereStates_Image,
-    (_sphere, isInside) => handleImageSphereInsideStateChange(isInside)
-  );
 }
 
 // 幾何学アートの更新関数
 let frameCount = 0;
+const _frustum = new Frustum();
+const _viewProjection = new Matrix4();
 export function updateGeometricArt(deltaTime: number) {
   frameCount++;
-  const mobile = isMobile();
+  // スマホでは3フレームに1回。5枚を同じフレームで描かないよう順番にずらす
+  const interval = isMobile() ? 3 : 1;
+  _frustum.setFromProjectionMatrix(
+    _viewProjection.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse
+    )
+  );
 
-  // スマホでは3フレームに1回のみ更新、PCは毎フレーム更新
-  const shouldUpdate = mobile ? (frameCount % 3 === 0) : true;
-
-  if (!shouldUpdate) return;
-
-  tabObjects.forEach((plane) => {
+  tabObjects.forEach((plane, index) => {
+    if ((frameCount + index) % interval !== 0) return;
+    if (!_frustum.intersectsObject(plane)) return; // 見えていない絵は描き直さない
     if (plane.userData.artGenerator && plane.userData.artTexture) {
-      // アニメーション時間を更新（スマホでは3倍のdeltaTimeで補正）
-      plane.userData.artGenerator.update(mobile ? deltaTime * 3 : deltaTime);
+      plane.userData.artGenerator.update(deltaTime * interval);
       // パターンを再描画
       plane.userData.artGenerator.draw(plane.userData.artType);
       // テクスチャを更新

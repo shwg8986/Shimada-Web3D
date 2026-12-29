@@ -2,7 +2,7 @@
 // 浮かべて「押せる」ことを示すマーカー。カメラの方を向き、ゆっくり上下に揺れる。
 // 画像球は非同期で生成されるため、毎フレーム未付与のものへ後から追加する。
 import * as THREE from "three";
-import { scene, camera } from "./setup.ts";
+import { oceanWorld, sphereLayer, camera } from "./setup.ts";
 import { videoSpheres, imageSpheres, tabObjects } from "./objCreateFunc.ts";
 
 interface Marker {
@@ -39,7 +39,6 @@ function ensureAssets() {
 // オブジェクトの上端＋少し上、までの高さを求める
 function topOffsetFor(obj: THREE.Object3D): number {
   const g = (obj as THREE.Mesh).geometry as any;
-  if (g?.type === "SphereGeometry") return (g.parameters.radius ?? 5) + 1.8;
   if (g?.type === "PlaneGeometry") return (g.parameters.height ?? 10) / 2 + 1.6;
   return 6;
 }
@@ -48,7 +47,7 @@ function addMarker(obj: THREE.Object3D) {
   ensureAssets();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 10;
-  scene.add(mesh);
+  (tabObjects.includes(obj as THREE.Mesh) ? oceanWorld : sphereLayer).add(mesh);
   markers.push({
     mesh,
     target: obj,
@@ -75,7 +74,12 @@ export function updateClickMarkers(elapsed: number) {
   for (const m of markers) {
     const p = m.target.position;
     const bob = Math.sin(elapsed * 2 + m.phase) * 0.35;
-    m.mesh.position.set(p.x, p.y + m.topOffset + bob, p.z);
+    // 球体はワールドごとに大きさが変わるので、目印も合わせる
+    const radius: number | undefined = m.target.userData.radius;
+    const scale = radius ? m.target.scale.x : 1;
+    const offset = radius ? radius + 1.8 * scale : m.topOffset;
+    m.mesh.position.set(p.x, p.y + offset + bob * scale, p.z);
+    m.mesh.scale.setScalar(scale);
     m.mesh.quaternion.copy(_q);
   }
 

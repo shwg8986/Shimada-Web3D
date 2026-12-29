@@ -10,6 +10,7 @@
  */
 
 import "./mode2d.css";
+import { renderIcons } from "./icons.ts";
 import { camera } from "./setup.ts";
 import {
   cancelIntroAnimation,
@@ -24,7 +25,7 @@ let currentMode: ViewMode = "3d";
 let isTransitioning = false;
 
 const profileImageUrl = new URL(
-  "../images/ProfileImage.jpg",
+  "../images/ProfileImage.webp",
   import.meta.url
 ).toString();
 
@@ -215,7 +216,7 @@ function buildPage(): HTMLDivElement {
     </header>
 
     <section id="s2d-profile" class="s2d-hero">
-      <img class="s2d-hero-image" src="${profileImageUrl}" alt="Profile Image" />
+      <img class="s2d-hero-image" loading="lazy" src="${profileImageUrl}" alt="Profile Image" />
       <div class="s2d-hero-text">
         <h1>Profile</h1>
         <p class="s2d-hero-sub">ー プロフィール ー</p>
@@ -438,6 +439,7 @@ export function setViewMode(mode: ViewMode) {
       mode === "2d"
         ? '<i class="fa-solid fa-cube"></i><span>3D表示へ</span>'
         : '<i class="fa-solid fa-list"></i><span>2D表示へ</span>';
+    renderIcons(toggle);
   }
 
   if (mode === "2d") {
@@ -590,6 +592,7 @@ export function init2DMode() {
     app2d.scrollTo({ top: 0, behavior: "smooth" });
   });
   document.body.appendChild(scrollTopButton);
+  renderIcons();
 
   setViewMode(resolveInitialMode());
 }

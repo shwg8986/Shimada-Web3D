@@ -13,6 +13,8 @@ import { scene, camera, renderer } from "./setup.ts";
 import { videoSpheres, imageSpheres } from "./objCreateFunc.ts";
 import { spawnBurst } from "./particles.ts";
 import { isMobile } from "./utils.ts";
+import { getCurrentWorld } from "./worlds.ts";
+import { pickFalls, sendPulse } from "./fallsWorld.ts";
 
 let dolly: THREE.Group;
 let controller0: THREE.XRTargetRaySpace;
@@ -73,13 +75,20 @@ function onSelectStart(event: { target: THREE.XRTargetRaySpace }) {
     false
   );
 
+  const isFalls = getCurrentWorld() === "falls";
+  const fallsPoint = isFalls ? pickFalls(raycaster, hits[0]) : null;
+  if (fallsPoint) {
+    sendPulse(fallsPoint);
+    return;
+  }
+
   if (hits.length > 0) {
     const obj = hits[0].object as THREE.Object3D;
     // ヘッドが球の中心に来るよう Dolly を移動 = 360 空間にワープ
     const headLocalY = camera.position.y; // local-floor 基準の目線高さ
     dolly.position.set(obj.position.x, obj.position.y - headLocalY, obj.position.z);
-    spawnBurst(hits[0].point, 0.55);
-  } else {
+    if (!isFalls) spawnBurst(hits[0].point, 0.55);
+  } else if (!isFalls) {
     // 何もない方向なら、その先で粒子を弾けさせる
     const p = raycaster.ray.origin
       .clone()
@@ -104,6 +113,9 @@ function onSessionEnd() {
     dolly.getWorldPosition(worldPos);
     scene.add(camera);
     camera.position.set(worldPos.x, worldPos.y + 1.6, worldPos.z);
+    // ヘッドセットの傾きが残らないよう、向いていた方角だけを引き継ぐ
+    camera.rotation.set(0, camera.rotation.y + dolly.rotation.y, 0);
+    dolly.rotation.set(0, 0, 0);
     cameraWasInScene = false;
   }
 }

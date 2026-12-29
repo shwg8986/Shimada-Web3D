@@ -13,18 +13,20 @@ import {
   LinearFilter,
   RGBAFormat,
   SphereGeometry,
+  Texture,
+  LoadingManager,
   TextureLoader,
   BoxGeometry,
   MeshStandardMaterial,
   Box3,
 } from "three";
-import { TextGeometry } from "three/addons/geometries/TextGeometry.js";
 import { vertexShader_2d, fragmentShader_2d } from "../shaders/shader_2d.ts";
 import { vertexShader_3d, fragmentShader_3d } from "../shaders/shader_3d.ts";
-import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { TextGeometry } from "three/addons/geometries/TextGeometry.js";
 import { Font } from "three/addons/loaders/FontLoader.js";
-import { scene } from "./setup.ts";
+import { oceanWorld, sphereLayer } from "./setup.ts";
 import { isMobile } from "./utils.ts";
+import { FALLS_SPHERE_POSITIONS } from "./fallsLayout.ts";
 import { GeometricArtGenerator, ArtType } from "./geometricArt.ts";
 
 let drone1: Group;
@@ -32,10 +34,45 @@ let drone2: Group;
 
 const tabObjects: Mesh[] = [];
 const videoSpheres: Mesh[] = [];
-const videoInitialPositions: Vector3[] = [];
 const imageSpheres: Mesh[] = [];
-const imageInitialPositions: Vector3[] = [];
+
+let sphereCount = 0;
+
+// ワールドごとの球体の定位置
+function createSphereHomes(oceanPosition: Vector3) {
+  return {
+    ocean: oceanPosition.clone(),
+    falls: FALLS_SPHERE_POSITIONS[sphereCount++ % FALLS_SPHERE_POSITIONS.length],
+  };
+}
+
+// 球体の名前の文字の色（背景に合わせてワールドごとに変える）
+const sphereTextMaterial = new MeshBasicMaterial({
+  color: 0x000000,
+  side: DoubleSide,
+});
+export function setSphereTextStyle(color: number, alwaysOnTop: boolean) {
+  // 滝では岩の角や水に隠れないよう、半透明の物と同じ順番の最後に描く
+  sphereTextMaterial.depthTest = !alwaysOnTop;
+  sphereTextMaterial.transparent = alwaysOnTop;
+  sphereTextMaterial.needsUpdate = true;
+  sphereTextMaterial.color.set(color);
+}
 const artGenerators: GeometricArtGenerator[] = [];
+
+// 通信が不安定なときのために、失敗したら少し待って読み直す
+function loadTexture(src: string, onLoad?: (texture: Texture) => void) {
+  const loader = new TextureLoader();
+  const attempt = (retriesLeft: number): Texture =>
+    loader.load(src, onLoad, undefined, () => {
+      if (retriesLeft > 0) {
+        window.setTimeout(() => attempt(retriesLeft - 1), 2000);
+      } else {
+        console.error("画像を読み込めませんでした:", src);
+      }
+    });
+  return attempt(3);
+}
 
 // ビデオパネルの作成関数
 export function createPlaneWithVideo(
@@ -72,7 +109,7 @@ export function createPlaneWithVideo(
   plane.position.copy(position);
   plane.rotation.copy(rotation);
   plane.userData.contentId = contentId;
-  scene.add(plane);
+  oceanWorld.add(plane);
   tabObjects.push(plane);
 
   const titleCanvas = document.createElement("canvas");
@@ -98,7 +135,7 @@ export function createPlaneWithVideo(
   titlePlane.rotation.copy(rotation);
   titlePlane.position.z +=
     rotation.y > Math.PI / 2 && rotation.y < (3 * Math.PI) / 2 ? -0.1 : 0.1;
-  scene.add(titlePlane);
+  oceanWorld.add(titlePlane);
 
   // スマホの場合、動画の解像度を下げる
   video.addEventListener("loadeddata", () => {
@@ -163,7 +200,7 @@ export function createPlaneWithGeometricArt(
   plane.userData.artGenerator = artGenerator;
   plane.userData.artTexture = artTexture;
   plane.userData.artType = artType;
-  scene.add(plane);
+  oceanWorld.add(plane);
   tabObjects.push(plane);
 
   // タイトルテキストを改善（視認性向上）
@@ -203,9 +240,8 @@ export function createPlaneWithGeometricArt(
   titlePlane.position.copy(position);
   titlePlane.rotation.copy(rotation);
   titlePlane.position.y += height * 0.25;
-  titlePlane.position.z +=
-    rotation.y > Math.PI / 2 && rotation.y < (3 * Math.PI) / 2 ? -0.1 : 0.1;
-  scene.add(titlePlane);
+  titlePlane.translateZ(0.1); // パネルの正面側へ少し浮かせる
+  oceanWorld.add(titlePlane);
 
   return plane;
 }
@@ -257,7 +293,7 @@ export function createPlaneWithGeometricArt(
 //   videoSpheres.push(videoSphere);
 //   videoInitialPositions.push(position.clone());
 
-//   const textMeshes = createTextMeshes(title, font, 1, 0x000000);
+//   const textMeshes = createTextMeshes(title, font, 1);
 //   textMeshes.forEach((textMesh, index) => {
 //     textMesh.position.set(position.x, position.y, position.z);
 //     textMesh.rotation.set(rotation.x, rotation.y, rotation.z);
@@ -329,23 +365,47 @@ export function createVideoSphere(
   const videoSphere = new Mesh(sphereGeometry, sphereMaterial);
   videoSphere.position.copy(position);
   videoSphere.rotation.copy(rotation);
-  videoSphere.userData = { video, isPlaying: false, radius };
-  scene.add(videoSphere);
+  videoSphere.userData = {
+    video,
+    isPlaying: false,
+    radius,
+    homes: createSphereHomes(position),
+  };
+  sphereLayer.add(videoSphere);
   videoSpheres.push(videoSphere);
-  videoInitialPositions.push(position.clone());
 
-  const textMeshes = createTextMeshes(title, font, 1, 0x000000);
-  textMeshes.forEach((textMesh, index) => {
-    textMesh.position.set(position.x, position.y, position.z);
-    textMesh.rotation.set(rotation.x, rotation.y, rotation.z);
-    scene.add(textMesh);
-    videoSphere.userData[`textMesh${index}`] = textMesh;
-  });
+  videoSphere.userData.nameLabel = createNameLabel(title, font);
 
   const metalBox = createMetalBox(position, rotation, radius, 5, 2, 5);
   videoSphere.userData.metalBox = metalBox;
 
   return videoSphere;
+}
+
+// 高精細な写真の出し入れ。スマホではメモリを空けるため、球体を出たら軽い写真へ戻す
+function createDetailLoader(
+  src: string,
+  preview: Texture,
+  material: ShaderMaterial,
+) {
+  let detail: Texture | null = null;
+  let isWanted = false;
+  return {
+    loadDetail() {
+      isWanted = true;
+      detail ??= loadTexture(src, (texture) => {
+        texture.minFilter = LinearFilter;
+        if (isWanted) material.uniforms.videoTexture.value = texture;
+      });
+    },
+    releaseDetail() {
+      if (!isMobile()) return;
+      isWanted = false;
+      material.uniforms.videoTexture.value = preview;
+      detail?.dispose();
+      detail = null;
+    },
+  };
 }
 
 // 画像球体の作成関数
@@ -354,6 +414,7 @@ export function createImageSphere(
   position: Vector3,
   rotation: Euler,
   imageSrc: string,
+  previewSrc: string,
   title: string,
   font: Font,
 ) {
@@ -400,14 +461,12 @@ export function createImageSphere(
   const loadingSphere = new Mesh(loadingGeometry, loadingMaterial);
   loadingSphere.position.copy(position);
   loadingSphere.rotation.set(rotation.x, rotation.y - 1.5, rotation.z);
-  scene.add(loadingSphere);
+  oceanWorld.add(loadingSphere);
 
-  const textureLoader = new TextureLoader();
-  textureLoader.setCrossOrigin("anonymous");
-  textureLoader.load(imageSrc, (imageTexture) => {
+  const homes = createSphereHomes(position);
+  // 外から見る分には軽い写真で足りる。高精細な写真は球体へ入るときに読み込む
+  loadTexture(previewSrc, (imageTexture) => {
     imageTexture.minFilter = LinearFilter;
-    imageTexture.magFilter = LinearFilter;
-    imageTexture.format = RGBAFormat;
 
     const sphereMaterial = new ShaderMaterial({
       uniforms: {
@@ -425,58 +484,54 @@ export function createImageSphere(
     const imageSphere = new Mesh(sphereGeometry, sphereMaterial);
     imageSphere.position.copy(position);
     imageSphere.rotation.copy(rotation);
-    imageSphere.userData = { isImage: true, radius };
-    scene.add(imageSphere);
+    imageSphere.userData = {
+      isImage: true,
+      radius,
+      homes,
+      ...createDetailLoader(imageSrc, imageTexture, sphereMaterial),
+    };
+    sphereLayer.add(imageSphere);
     imageSpheres.push(imageSphere);
-    imageInitialPositions.push(position.clone());
 
     imageTexture.needsUpdate = true; // 画像テクスチャが完全にロードされたことをThree.jsに通知
-    scene.remove(loadingSphere); // ローディングスフィアを削除
+    oceanWorld.remove(loadingSphere); // ローディングスフィアを削除
 
-    const textMeshes = createTextMeshes(title, font, 1, 0x000000);
-    textMeshes.forEach((textMesh, index) => {
-      textMesh.position.set(position.x, position.y, position.z);
-      textMesh.rotation.set(rotation.x, rotation.y, rotation.z);
-      scene.add(textMesh);
-      imageSphere.userData[`textMesh${index}`] = textMesh;
-    });
+    imageSphere.userData.nameLabel = createNameLabel(title, font);
 
     const metalBox = createMetalBox(position, rotation, radius, 5, 2, 5);
     imageSphere.userData.metalBox = metalBox;
   });
 }
 
-// テキストメッシュの作成関数
-export function createTextMeshes(
-  text: string,
-  font: Font,
-  size: number,
-  color: number,
-): Mesh[] {
-  const letters = text.split("");
-  const textMeshes = letters.map((letter) => {
-    const geometry = new TextGeometry(letter, {
-      font: font,
-      size: size,
-      depth: 0.5,
-    });
-    const material = new MeshBasicMaterial({
-      color: color,
-      side: DoubleSide,
-    });
-    const mesh = new Mesh(geometry, material);
-    return mesh;
-  });
-
-  const offsetX = size * 0.6;
-  textMeshes.forEach((mesh, index) => {
-    mesh.position.x = index * offsetX;
-  });
-
-  return textMeshes;
+// 球体の名前。文字ごとのメッシュを、1行に並べたときの位置(x)とともに持つ
+export interface NameLetter {
+  mesh: Mesh;
+  x: number;
 }
 
-// メタルボックスの作成関数
+function createNameLabel(text: string, font: Font | undefined) {
+  const group = new Group();
+  const letters: NameLetter[] = [];
+  group.userData.letters = letters;
+  sphereLayer.add(group);
+  if (!font) return group; // フォントを取得できなくても球体自体は表示する
+
+  const { glyphs, resolution } = (font as any).data;
+  let width = 0;
+  for (const letter of text) {
+    const geometry = new TextGeometry(letter, { font, size: 1, depth: 0.5 });
+    const mesh = new Mesh(geometry, sphereTextMaterial);
+    mesh.renderOrder = 11;
+    letters.push({ mesh, x: width });
+    group.add(mesh);
+    width += ((glyphs[letter]?.ha ?? resolution / 2) / resolution) * 1.06;
+  }
+  letters.forEach((letter) => (letter.x -= width / 2)); // 中央揃え
+  return group;
+}
+
+// メタルボックスの作成関数（素材は5つの台座で使い回す）
+let metalMaterial: MeshStandardMaterial | undefined;
 export function createMetalBox(
   spherePosition: Vector3,
   sphereRotation: Euler,
@@ -486,14 +541,12 @@ export function createMetalBox(
   depth: number,
 ) {
   const boxGeometry = new BoxGeometry(width, height, depth);
-  const textureLoader = new TextureLoader();
-  const metalMaterial = new MeshStandardMaterial({
+  metalMaterial ??= new MeshStandardMaterial({
     side: DoubleSide,
     roughness: 0.2,
     metalness: 0.7,
-    // metalnessMap: textureLoader.load("../textures/stone.jpg"),
-    metalnessMap: textureLoader.load(
-      new URL("../textures/stone.jpg", import.meta.url).toString(),
+    metalnessMap: new TextureLoader().load(
+      new URL("../textures/stone.webp", import.meta.url).toString(),
     ),
     emissive: 0x333333,
     emissiveIntensity: 0.4,
@@ -506,7 +559,7 @@ export function createMetalBox(
     spherePosition.z,
   );
   metalBox.rotation.copy(sphereRotation);
-  scene.add(metalBox);
+  oceanWorld.add(metalBox);
   return metalBox;
 }
 
@@ -580,51 +633,60 @@ function attachPropellers(drone: Group) {
   drone.userData.propellers = propellers;
 }
 
-export function loadDrones() {
-  const fbxLoader = new FBXLoader();
-  // fbxLoader.setResourcePath("../models/Drone_Costum/Teturizer/");
-  // fbxLoader.load("../models/Drone_Costum/Material/drone_costum.fbx", (obj) => {
+// 細切れの描画グループを素材ごとに1つへまとめる（ドローン1機で367回の描画が8回になる）
+function mergeMaterialGroups(object: Group) {
+  object.traverse((child) => {
+    const { geometry, material } = child as Mesh;
+    if (!geometry || !Array.isArray(material)) return;
+    const source = geometry.index;
+    const order: number[] = [];
+    const merged = material.map((_, materialIndex) => {
+      const start = order.length;
+      for (const group of geometry.groups) {
+        if (group.materialIndex !== materialIndex) continue;
+        for (let i = group.start; i < group.start + group.count; i++) {
+          order.push(source ? source.getX(i) : i);
+        }
+      }
+      return { start, count: order.length - start, materialIndex };
+    });
+    geometry.setIndex(order);
+    geometry.clearGroups();
+    for (const { start, count, materialIndex } of merged) {
+      if (count) geometry.addGroup(start, count, materialIndex);
+    }
+  });
+}
 
-  // fbxLoader.setResourcePath(
-  //   new URL("/models/Drone_Costum/Teturizer/", import.meta.url).toString()
-  // );
-
-  fbxLoader.setResourcePath(
-    new URL(
-      "/models/Drone_Costum/Teturizer/Blury.jpg",
-      import.meta.url,
-    ).toString(),
+export async function loadDrones() {
+  const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
+  // モデルが参照する画像は遠目には見えないため、読み込まず黒の1ピクセルで代用する
+  const manager = new LoadingManager();
+  manager.setURLModifier((url) =>
+    /\.(jpe?g|png)$/i.test(url)
+      ? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAAAAACwAAAAAAQABAAACAkQBADs="
+      : url,
   );
-  fbxLoader.setResourcePath(
-    new URL(
-      "/models/Drone_Costum/Teturizer/Aperture-icon.png",
-      import.meta.url,
-    ).toString(),
-  );
-  fbxLoader.load(
+  const obj = await new FBXLoader(manager).loadAsync(
     new URL(
       "/models/Drone_Costum/Material/drone_costum.fbx",
       import.meta.url,
     ).toString(),
-    (obj) => {
-      obj.scale.set(0.015, 0.015, 0.015);
-      drone1 = obj;
-      drone2 = obj.clone();
-      // それぞれに疑似プロペラを取り付ける
-      attachPropellers(drone1);
-      attachPropellers(drone2);
-      scene.add(drone1);
-      scene.add(drone2);
-    },
   );
+  obj.scale.set(0.015, 0.015, 0.015);
+  mergeMaterialGroups(obj);
+  drone1 = obj;
+  drone2 = obj.clone();
+  // それぞれに疑似プロペラを取り付ける
+  attachPropellers(drone1);
+  attachPropellers(drone2);
+  oceanWorld.add(drone1, drone2);
 }
 
 export {
   tabObjects,
   videoSpheres,
   imageSpheres,
-  videoInitialPositions,
-  imageInitialPositions,
   drone1,
   drone2,
   artGenerators,

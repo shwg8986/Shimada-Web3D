@@ -1,73 +1,60 @@
 import * as THREE from "three";
 import { camera } from "./setup.ts";
-// import { isCameraMoving, isOverlay } from "./main";
 import { tabObjects, videoSpheres, imageSpheres } from "./objCreateFunc.ts";
-import { moveCameraInsideSphere, moveCameraTo } from "./cameraMoveControls.ts";
+import {
+  isCameraMoving,
+  moveCameraInsideSphere,
+  moveCameraTo,
+} from "./cameraMoveControls.ts";
 import { showContent } from "./overlay.ts";
+import { getCurrentWorld } from "./worlds.ts";
+import { pickFalls, sendPulse } from "./fallsWorld.ts";
 
-let insideSpherePosition: THREE.Vector3 | null = null;
-let isInsideSphere = false;
-let isOverlayVisible = false;
-let isCameraMoving = false;
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 
-// カメラが球体の中にいるかどうかをチェックする関数
-const _camWorld = new THREE.Vector3();
-export function checkCameraInsideSphere() {
-  if (isInsideSphere && insideSpherePosition) {
-    const distance = camera
-      .getWorldPosition(_camWorld)
-      .distanceTo(insideSpherePosition);
-    if (distance > 5) {
-      isInsideSphere = false;
-      insideSpherePosition = null;
-    }
-  }
+// カメラが360球体の中にいるか。
+// 中にいるときに球体自身がクリック対象になると、視点が正面へ引き戻されてしまう。
+function isCameraInsideSphere() {
+  return [...videoSpheres, ...imageSpheres].some(
+    (sphere) =>
+      camera.position.distanceTo(sphere.position) < sphere.userData.radius
+  );
 }
 
-// ユーザーのインタラクションを処理する関数;
+// クリック・タップを処理する関数
 export function handleInteraction(clientX: number, clientY: number) {
-  if (isCameraMoving || isInsideSphere || isOverlayVisible) return;
+  if (isCameraMoving()) return;
 
   mouse.x = (clientX / window.innerWidth) * 2 - 1;
   mouse.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(mouse, camera);
 
-  const intersects = raycaster.intersectObjects([
+  if (isCameraInsideSphere()) return;
+
+  const isFalls = getCurrentWorld() === "falls";
+  const [hit] = raycaster.intersectObjects([
     ...videoSpheres,
     ...imageSpheres,
-    ...tabObjects,
+    ...(isFalls ? [] : tabObjects),
   ]);
-  if (intersects.length > 0) {
-    const intersectedObject = intersects[0].object;
-    if (
-      intersectedObject.userData.video ||
-      intersectedObject.userData.isImage
-    ) {
-      isCameraMoving = true;
-      insideSpherePosition = intersectedObject.position.clone();
-      moveCameraInsideSphere(
-        intersectedObject.position,
-        intersectedObject.rotation,
-        () => {
-          isCameraMoving = false;
-        }
-      );
-    } else {
-      const overlay = document.getElementById("overlay");
-      if (overlay) {
-        const contentId = intersectedObject.userData.contentId;
-        if (contentId) {
-          isCameraMoving = true;
-          const targetRotation = intersectedObject.rotation.clone();
-          moveCameraTo(intersectedObject.position, targetRotation, () => {
-            showContent(contentId);
-            isCameraMoving = false;
-          });
-        }
-      }
-    }
+
+  // 滝のワールドでは、球体が手前になければ岩や水面に光の波紋を広げる
+  const fallsPoint = isFalls ? pickFalls(raycaster, hit) : null;
+  if (fallsPoint) {
+    sendPulse(fallsPoint);
+    return;
+  }
+  if (!hit) return;
+
+  const { position, rotation, userData } = hit.object;
+  if (userData.video || userData.isImage) {
+    userData.loadDetail?.(); // 移動している間に高精細な写真を読み始める
+    moveCameraInsideSphere(position, rotation, () => {});
+  } else if (userData.contentId) {
+    moveCameraTo(position, rotation.clone(), () =>
+      showContent(userData.contentId)
+    );
   }
 }
 

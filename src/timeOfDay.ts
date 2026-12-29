@@ -1,7 +1,7 @@
 // 空の設定: 起動時に一度だけ「夕焼け」を適用する。
 // （以前は昼→夕→夜を循環させていたが、夕焼け固定に変更）
 import * as THREE from "three";
-import { scene, sky, water, renderer } from "./setup.ts";
+import { scene, oceanWorld, sky, water, renderer } from "./setup.ts";
 import { isMobile } from "./utils.ts";
 
 // 夕焼けの太陽パラメータ（低い高度＋暖色の散乱）
@@ -34,11 +34,10 @@ export function initTimeOfDay() {
   if (!isMobile()) {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
-    scene.remove(sky);
     envScene.add(sky);
     const rt = pmrem.fromScene(envScene);
-    envScene.remove(sky);
-    scene.add(sky);
+    oceanWorld.add(sky);
+    scene.environment?.dispose();
     scene.environment = rt.texture;
     pmrem.dispose();
   }

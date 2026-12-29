@@ -99,7 +99,7 @@ export function createVideoSpheres_PC() {
       "../shortVideo/posters/tourEiffel3d_st.jpg",
       import.meta.url
     ).toString(),
-    "Paris Video",
+    "Paris",
     font
   );
   createVideoSphere(
@@ -116,7 +116,7 @@ export function createVideoSpheres_PC() {
       "../shortVideo/posters/cruiseThai3d.jpg",
       import.meta.url
     ).toString(),
-    "Bangkok Video",
+    "Bangkok",
     font
   );
   createVideoSphere(
@@ -133,7 +133,7 @@ export function createVideoSpheres_PC() {
       "../shortVideo/posters/warsawOld23d_st.jpg",
       import.meta.url
     ).toString(),
-    "Warsaw Video",
+    "Warsaw",
     font
   );
 }
@@ -144,8 +144,9 @@ export function createImageSpheres_smartPhone() {
     5,
     new Vector3(0, 8, -pentagon_radius),
     new Euler(0, 0, 0),
-    new URL("../360Images/paris.jpg", import.meta.url).toString(),
-    "Paris Photo",
+    new URL("../360Images/paris.webp", import.meta.url).toString(),
+    new URL("../360Images/paris_preview.webp", import.meta.url).toString(),
+    "Paris",
     font
   );
 
@@ -157,8 +158,9 @@ export function createImageSpheres_smartPhone() {
       -pentagon_radius * Math.sin(18 * (Math.PI / 180))
     ),
     new Euler(0, MathUtils.degToRad(288), 0),
-    new URL("../360Images/bangkok.JPG", import.meta.url).toString(),
-    "Bangkok Photo",
+    new URL("../360Images/bangkok.webp", import.meta.url).toString(),
+    new URL("../360Images/bangkok_preview.webp", import.meta.url).toString(),
+    "Bangkok",
     font
   );
 
@@ -170,9 +172,9 @@ export function createImageSpheres_smartPhone() {
       -pentagon_radius * Math.sin(18 * (Math.PI / 180))
     ),
     new Euler(0, MathUtils.degToRad(72), 0),
-    // "../360Images/singapore.JPG",
-    new URL("../360Images/warsaw.JPG", import.meta.url).toString(),
-    "Warsaw Photo",
+    new URL("../360Images/warsaw.webp", import.meta.url).toString(),
+    new URL("../360Images/warsaw_preview.webp", import.meta.url).toString(),
+    "Warsaw",
     font
   );
 }
@@ -187,9 +189,9 @@ export function createImageSpheres_PC_smartPhone() {
       pentagon_radius * Math.sin(54 * (Math.PI / 180))
     ),
     new Euler(0, MathUtils.degToRad(144), 0),
-    // "../360Images/vitre.JPG",
-    new URL("../360Images/vitre.JPG", import.meta.url).toString(),
-    "Vitre Photo",
+    new URL("../360Images/vitre.webp", import.meta.url).toString(),
+    new URL("../360Images/vitre_preview.webp", import.meta.url).toString(),
+    "Vitre",
     font
   );
   createImageSphere(
@@ -200,9 +202,9 @@ export function createImageSpheres_PC_smartPhone() {
       pentagon_radius * Math.sin(54 * (Math.PI / 180))
     ),
     new Euler(0, MathUtils.degToRad(216), 0),
-    // "../360Images/singapore.JPG",
-    new URL("../360Images/singapore.JPG", import.meta.url).toString(),
-    "Singapore Photo",
+    new URL("../360Images/singapore.webp", import.meta.url).toString(),
+    new URL("../360Images/singapore_preview.webp", import.meta.url).toString(),
+    "Singapore",
     font
   );
 }

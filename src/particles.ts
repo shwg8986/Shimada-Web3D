@@ -3,7 +3,7 @@
 //  - クリック/トリガーで弾ける光の粒子（バースト）
 // いずれも加算合成なので Bloom と相性よく、暗い背景で発光して見える。
 import * as THREE from "three";
-import { scene } from "./setup.ts";
+import { oceanWorld } from "./setup.ts";
 import { drone1, drone2 } from "./objCreateFunc.ts";
 
 // ===== ドローンのトレイル =====
@@ -34,7 +34,7 @@ function createTrail(getDrone: () => THREE.Group | undefined, hue: number): Trai
   });
   const line = new THREE.Line(geometry, material);
   line.frustumCulled = false;
-  scene.add(line);
+  oceanWorld.add(line);
   return { line, positions, colors, getDrone, hue, initialized: false };
 }
 
@@ -135,7 +135,7 @@ export function spawnBurst(position: THREE.Vector3, hue = 0.55) {
   });
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
-  scene.add(points);
+  oceanWorld.add(points);
 
   bursts.push({ points, velocities, life: 1.2, maxLife: 1.2 });
 }
@@ -146,7 +146,7 @@ function updateBursts(delta: number) {
     const burst = bursts[b];
     burst.life -= delta;
     if (burst.life <= 0) {
-      scene.remove(burst.points);
+      oceanWorld.remove(burst.points);
       burst.points.geometry.dispose();
       (burst.points.material as THREE.Material).dispose();
       bursts.splice(b, 1);
